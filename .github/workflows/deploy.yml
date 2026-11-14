@@ -1,0 +1,24 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy to Vercel (production)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_AEEw7V9SwASzo1Y7AZ22JmIF
+          VERCEL_PROJECT_ID: prj_AXzu1ilaILMg9fIj6TBitGGSjBoN
+        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
