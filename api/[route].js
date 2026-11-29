@@ -72,6 +72,37 @@ export default async function handler(req, res) {
       if (flock) p.set('flock', flock);
       return send(await up('widget/site_news/news_query_json.php', form(p)), 120);
     }
+    if (route === 'nindex') {
+      // 站內模糊搜尋用的完整公告索引：先把 ischool 全部分頁抓回來壓成精簡陣列（CDN 快取 1h）
+      const uid = q.get('uid');
+      if (!NEWS_UIDS.has(uid)) return res.status(400).send('bad uid');
+      const page = n => up('widget/site_news/news_query_json.php', form(new URLSearchParams({
+        field: 'time', order: 'DESC', pageNum: n, maxRows: 100, uid, tf: '1', auth_type: 'user', keyword: '',
+      })));
+      const first = await page(0);
+      if (!first.ok) return send({ ok: false, body: 'upstream error' }, 0);
+      let d;
+      try { d = JSON.parse(first.body); } catch { return send({ ok: false, body: 'upstream error' }, 0); }
+      const meta = d[0] || {};
+      const rows = d.slice(1);
+      const pages = Math.min(+meta.totalPages || 1, 100);   // 上限 100 頁（1 萬則）
+      const todo = [];
+      for (let i = 1; i < pages; i++) todo.push(i);
+      while (todo.length) {
+        const batch = todo.splice(0, 10);
+        const got = await Promise.all(batch.map(n => page(n).catch(() => null)));
+        for (const r of got) {
+          if (!r || !r.ok) continue;
+          try { rows.push(...JSON.parse(r.body).slice(1)); } catch {}
+        }
+      }
+      const compact = rows.map(x => {
+        const t = String(x.title || ''), hint = String(x.title_hint || '').trim() === t.trim() ? '' : String(x.title_hint || '').trim();
+        return [x.newsId, x.time, t, hint, String(x.name || '').trim(), +x.clicks || 0, +x.top ? 1 : 0,
+          x.content_type === 'url' ? x.content : '', x.unit, x.attr, String(x.unit_name || '').trim(), String(x.attr_name || '').trim()];
+      });
+      return send({ ok: true, body: JSON.stringify({ total: +meta.totalRows || compact.length, rows: compact }) }, 3600, 'application/json; charset=utf-8');
+    }
     if (route === 'tab') {
       const p = new URLSearchParams({ uid: TAB_UID, cid: int('cid', 9, 100000), maxRows: int('maxRows', 5, 500) });
       if (q.get('queryall')) p.set('queryall', '1');
@@ -166,3 +197,6 @@ export default async function handler(req, res) {
     res.status(502).send('upstream error');
   }
 }
+
+// /api/nindex 要抓 70+ 分頁，放寬執行時間
+export const config = { maxDuration: 60 };

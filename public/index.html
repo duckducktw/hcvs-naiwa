@@ -541,8 +541,8 @@ body.modal-open{overflow:hidden}
       <form class="filters" id="nf">
         <label>單位<select id="nunit"></select></label>
         <label>類別<select id="nattr"><option value="-1">全部</option><option value="5">公告</option></select></label>
-        <label class="grow">輸入關鍵字<input id="nkw" type="search" placeholder="搜尋標題…"></label>
-        <button class="btn btn-y" type="submit">開始搜尋</button>
+        <label class="grow">模糊搜尋<input id="nkw" type="search" placeholder="標題、單位都行，打錯字也找得到…"></label>
+        <button class="btn btn-y" type="submit">找公告</button>
         <a class="btn btn-o" id="nall" target="_blank" rel="noopener">全部</a>
       </form>
       <table><thead><tr>
@@ -822,38 +822,97 @@ $('#fmore').onclick=async()=>{const t=FTABS[fcur];modal('更多'+t[0],'<div clas
   $('#mb').querySelectorAll('button').forEach(b=>{b.style.cssText='display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px dashed var(--border);padding:10px 0';});};
 
 /* news board */
-const NS={tab:0,page:0,field:'time',order:'DESC',unit:'-1',attr:'-1',kw:'',total:0,rows:42};
+const NS={tab:0,page:0,field:'time',order:'DESC',unit:'-1',attr:'-1',kw:'',total:0,rows:42,rel:false,note:''};
 function initNews(){
   $('#ntabs').innerHTML=NTABS.map((t,i)=>`<button data-i="${i}">${t[0]}</button>`).join('');
-  $('#ntabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;NS.tab=+b.dataset.i;NS.page=0;NS.unit='-1';NS.attr='-1';NS.kw='';$('#nkw').value='';$('#nattr').value='-1';setUnits();loadNews();};
-  $('#nf').onsubmit=e=>{e.preventDefault();NS.kw=$('#nkw').value.trim();NS.page=0;loadNews();};
+  $('#ntabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;NS.tab=+b.dataset.i;NS.page=0;NS.unit='-1';NS.attr='-1';NS.rel=false;NS.kw='';$('#nkw').value='';$('#nattr').value='-1';setUnits();loadNews();};
+  $('#nf').onsubmit=e=>{e.preventDefault();setKw($('#nkw').value.trim());};
+  let kwt;$('#nkw').oninput=()=>{clearTimeout(kwt);kwt=setTimeout(()=>{const v=$('#nkw').value.trim();if(v!==NS.kw)setKw(v);},320);};
   $('#nunit').onchange=()=>{NS.unit=$('#nunit').value;NS.page=0;loadNews();};
   $('#nattr').onchange=()=>{NS.attr=$('#nattr').value;NS.page=0;loadNews();};
-  document.querySelectorAll('th[data-f]').forEach(th=>th.onclick=()=>{const f=th.dataset.f;if(NS.field===f)NS.order=NS.order==='DESC'?'ASC':'DESC';else{NS.field=f;NS.order='DESC';}NS.page=0;loadNews();});
+  document.querySelectorAll('th[data-f]').forEach(th=>th.onclick=()=>{const f=th.dataset.f;if(NS.field===f)NS.order=NS.order==='DESC'?'ASC':'DESC';else{NS.field=f;NS.order='DESC';}NS.rel=false;NS.page=0;loadNews();});
   setUnits();loadNews();
 }
+function setKw(v){NS.kw=v;NS.rel=!!v;NS.page=0;loadNews();}
 function setUnits(){const u=UNITS[NTABS[NS.tab][1]]||[['-1','全部']];$('#nunit').innerHTML=u.map(o=>`<option value="${o[0]}">${esc(o[1])}</option>`).join('');}
+const NROW=x=>{const href=x.content_type==='url'?x.content:H+'/ischool/public/news_view/show.php?nid='+x.newsId;const col=x.title_color?` style="color:#${esc(x.title_color)}"`:'';
+  return `<tr><td class="d">${esc(x.time)}</td><td class="t">${+x.top?'<span class="pin">置頂</span>':''}<a href="${esc(href)}" target="_blank" rel="noopener"${col} title="${esc(x.title_hint||x.title)}">${esc(x.title)}</a></td><td class="u"><span>${esc(x.name)}</span></td><td class="c">${esc(x.clicks)}</td></tr>`;};
+const NBAY='奶龍翻遍三界六道，查無此人';
+
+/* 同義詞：字面模糊救不了「段考 vs 期中考」這種講法差異 */
+const KW_ALIAS={'段考':['期中考','定期評量','期末考'],'模考':['模擬考'],'冷氣':['空調'],'營養午餐':['團膳','午餐'],'畢旅':['畢業旅行','畢業參訪'],'獎學金':['獎助學金','助學金','清寒'],'重補修':['重修','補修'],'選課':['選修','加退選'],'請假':['事假','病假','公假']};
+/* ===== 模糊搜尋（Fuse.js）===== */
+const FZ={uid:'',rows:null,fuse:null,p:null};
+function ldScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.async=1;s.onload=ok;s.onerror=no;document.head.appendChild(s);});}
+async function nindex(uid){
+  if(FZ.rows&&FZ.uid===uid)return FZ.rows;
+  if(FZ.p)return FZ.p;
+  FZ.p=(async()=>{
+    if(!window.Fuse)await ldScript('/vendor/fuse.min.js?v=7.1.0');
+    const r=await fetch('/api/nindex?uid='+encodeURIComponent(uid));
+    if(!r.ok)throw new Error('index '+r.status);
+    const d=await r.json();
+    FZ.rows=d.rows.map(a=>({newsId:a[0],time:a[1],title:a[2],title_hint:a[3],name:a[4],clicks:a[5],top:a[6],content_type:a[7]?'url':'news',content:a[7],unit:String(a[8]),attr:String(a[9]),unit_name:a[10],attr_name:a[11]}));
+    FZ.uid=uid;
+    FZ.fuse=new Fuse(FZ.rows,{includeScore:true,ignoreLocation:true,threshold:0.4,minMatchCharLength:1,
+      keys:[{name:'title',weight:0.72},{name:'title_hint',weight:0.08},{name:'unit_name',weight:0.12},{name:'attr_name',weight:0.08}]});
+    return FZ.rows;
+  })().finally(()=>{FZ.p=null;});
+  return FZ.p;
+}
+async function fuzzyNews(uid){
+  const kw=NS.kw;
+  $('#nbody').innerHTML='<tr><td colspan="4" class="loading">'+NL+'奶龍正在把整櫃公告倒出來做模糊比對…（第一次要等幾秒）</td></tr>';
+  $('#npager').innerHTML='';
+  try{
+    await nindex(uid);
+    if(NS.kw!==kw)return;
+    const u=NS.unit,a=NS.attr;
+    const pool=FZ.rows.filter(r=>(u==='-1'||r.unit===u)&&(a==='-1'||r.attr===a));
+    const keep=new Set(pool);
+    const hits=new Map();
+    for(const term of [kw,...(KW_ALIAS[kw]||[])]){
+      for(const h of FZ.fuse.search(term)){
+        if(!keep.has(h.item))continue;
+        const cur=hits.get(h.item.newsId);
+        if(!cur||h.score<cur.score)hits.set(h.item.newsId,{score:h.score,item:h.item});
+      }
+    }
+    let list=[...hits.values()];
+    if(NS.rel)list.sort((x,y)=>x.score-y.score);
+    else{const f=NS.field,sgn=NS.order==='DESC'?-1:1;
+      list.sort((x,y)=>{const A=x.item[f==='issuer'?'name':f==='title'?'title':f==='clicks'?'clicks':'time'],B=y.item[f==='issuer'?'name':f==='title'?'title':f==='clicks'?'clicks':'time'];
+        return f==='clicks'?(A-B)*sgn:String(A).localeCompare(String(B),'zh-Hant')*sgn;});}
+    NS.total=Math.ceil(list.length/NS.rows);
+    NS.note='模糊比對 '+list.length.toLocaleString()+' 筆';
+    if(NS.tab===0&&NS.unit==='-1'&&NS.attr==='-1')$('#st-news').textContent=FZ.rows.length.toLocaleString();
+    const it=list.slice(NS.page*NS.rows,(NS.page+1)*NS.rows).map(h=>h.item);
+    $('#nbody').innerHTML=it.length?it.map(NROW).join(''):'<tr><td colspan="4" class="loading">'+NL+NBAY+'</td></tr>';
+    pager();
+  }catch(e){$('#nbody').innerHTML='<tr><td colspan="4" class="loading">模糊搜尋的索引被奶龍吃掉了，請稍後再試</td></tr>';$('#npager').innerHTML='';}
+}
 async function loadNews(){
   const uid=NTABS[NS.tab][1];
   [...$('#ntabs').children].forEach((b,j)=>b.classList.toggle('on',NS.tab===j));
   $('#nall').href=H+'/ischool/widget/site_news/main2.php?uid='+uid+'&maximize=1&allbtn=0';
   document.querySelectorAll('th[data-f]').forEach(th=>{const on=th.dataset.f===NS.field;th.classList.toggle('sorted',on);th.querySelector('.ar').textContent=on?(NS.order==='DESC'?'▼':'▲'):'';});
+  NS.note='';
+  if(NS.kw)return fuzzyNews(uid);
   $('#nbody').innerHTML='<tr><td colspan="4" class="loading">'+NL+pickLine(LOADING)+'</td></tr>';
   let flock=[];if(NS.unit!=='-1')flock.push('unit_'+NS.unit);if(NS.attr!=='-1')flock.push('attr_'+NS.attr);
-  const q=new URLSearchParams({uid,field:NS.field,order:NS.order,pageNum:NS.page,maxRows:NS.rows,keyword:escape(NS.kw),flock:flock.join('-')});
+  const q=new URLSearchParams({uid,field:NS.field,order:NS.order,pageNum:NS.page,maxRows:NS.rows,flock:flock.join('-')});
   try{const d=await (await fetch('/api/news?'+q)).json();
     const meta=d[0],it=d.slice(1);NS.total=+meta.totalPages||0;
-    if(NS.tab===0&&!NS.unit.startsWith('x')&&NS.unit==='-1'&&NS.attr==='-1'&&!NS.kw&&meta.totalRows)$('#st-news').textContent=(+meta.totalRows).toLocaleString();
-    $('#nbody').innerHTML=it.length?it.map(x=>{const href=x.content_type==='url'?x.content:H+'/ischool/public/news_view/show.php?nid='+x.newsId;const col=x.title_color?` style="color:#${esc(x.title_color)}"`:'';
-      return `<tr><td class="d">${esc(x.time)}</td><td class="t">${+x.top?'<span class="pin">置頂</span>':''}<a href="${esc(href)}" target="_blank" rel="noopener"${col} title="${esc(x.title_hint||x.title)}">${esc(x.title)}</a></td><td class="u"><span>${esc(x.name)}</span></td><td class="c">${esc(x.clicks)}</td></tr>`;}).join(''):'<tr><td colspan="4" class="loading">'+NL+pickLine(EMPTY)+'</td></tr>';
+    if(NS.tab===0&&!NS.unit.startsWith('x')&&NS.unit==='-1'&&NS.attr==='-1'&&meta.totalRows)$('#st-news').textContent=(+meta.totalRows).toLocaleString();
+    $('#nbody').innerHTML=it.length?it.map(NROW).join(''):'<tr><td colspan="4" class="loading">'+NL+NBAY+'</td></tr>';
     pager();
   }catch(e){$('#nbody').innerHTML='<tr><td colspan="4" class="loading">'+pickLine(FAIL)+'</td></tr>';$('#npager').innerHTML='';}
 }
-function pager(){const t=NS.total,p=NS.page;if(t<=1){$('#npager').innerHTML='';return;}
+function pager(){const t=NS.total,p=NS.page;if(t<=1){$('#npager').innerHTML=NS.note?`<span class="info">${NS.note}</span>`:'';return;}
   let s=Math.max(0,p-3),e=Math.min(t,s+7);s=Math.max(0,e-7);
   let h=`<button data-p="0" ${p?'':'disabled'}>«</button><button data-p="${p-1}" ${p?'':'disabled'}>‹</button>`;
   for(let i=s;i<e;i++)h+=`<button data-p="${i}" class="${i===p?'on':''}">${i+1}</button>`;
-  h+=`<button data-p="${p+1}" ${p<t-1?'':'disabled'}>›</button><button data-p="${t-1}" ${p<t-1?'':'disabled'}>»</button><span class="info">第 ${p+1} / ${t} 頁</span>`;
+  h+=`<button data-p="${p+1}" ${p<t-1?'':'disabled'}>›</button><button data-p="${t-1}" ${p<t-1?'':'disabled'}>»</button><span class="info">第 ${p+1} / ${t} 頁${NS.note?' · '+NS.note:''}</span>`;
   $('#npager').innerHTML=h;$('#npager').querySelectorAll('button[data-p]').forEach(b=>b.onclick=()=>{NS.page=+b.dataset.p;loadNews();$('#news').scrollIntoView();});}
 /* ===== 指定公開頁免登入：行事曆 / 分機 / 傑出校友 ===== */
 const ALUMNI_RE=/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/AKfycbzaskfvcZkDUUfFXj3vlphbsrJfbHTeWdQyFk94OtlPWcGaUeQaogx7dCeM-h19TcC9\/exec/;
