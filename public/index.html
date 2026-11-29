@@ -541,9 +541,8 @@ body.modal-open{overflow:hidden}
       <form class="filters" id="nf">
         <label>單位<select id="nunit"></select></label>
         <label>類別<select id="nattr"><option value="-1">全部</option><option value="5">公告</option></select></label>
-        <label class="grow">模糊搜尋<input id="nkw" type="search" placeholder="標題、單位都行，打錯字也找得到…"></label>
-        <button class="btn btn-y" type="submit">找公告</button>
-        <a class="btn btn-o" id="nall" target="_blank" rel="noopener">全部</a>
+        <label class="grow">輸入關鍵字<input id="nkw" type="search" placeholder="搜尋標題…"></label>
+        <button class="btn btn-y" type="submit">開始搜尋</button>
       </form>
       <table><thead><tr>
         <th data-f="time" class="d">時間 <span class="ar"></span></th>
@@ -894,7 +893,6 @@ async function fuzzyNews(uid){
 async function loadNews(){
   const uid=NTABS[NS.tab][1];
   [...$('#ntabs').children].forEach((b,j)=>b.classList.toggle('on',NS.tab===j));
-  $('#nall').href=H+'/ischool/widget/site_news/main2.php?uid='+uid+'&maximize=1&allbtn=0';
   document.querySelectorAll('th[data-f]').forEach(th=>{const on=th.dataset.f===NS.field;th.classList.toggle('sorted',on);th.querySelector('.ar').textContent=on?(NS.order==='DESC'?'▼':'▲'):'';});
   NS.note='';
   if(NS.kw)return fuzzyNews(uid);
