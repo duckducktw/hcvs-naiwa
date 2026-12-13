@@ -827,6 +827,8 @@ function initNews(){
   $('#ntabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;NS.tab=+b.dataset.i;NS.page=0;NS.unit='-1';NS.attr='-1';NS.rel=false;NS.kw='';$('#nkw').value='';$('#nattr').value='-1';setUnits();loadNews();};
   $('#nf').onsubmit=e=>{e.preventDefault();setKw($('#nkw').value.trim());};
   let kwt;$('#nkw').oninput=()=>{clearTimeout(kwt);kwt=setTimeout(()=>{const v=$('#nkw').value.trim();if(v!==NS.kw)setKw(v);},320);};
+  /* 游標一進搜尋框就先在背景把索引抓好，等打完字就直接比對 */
+  $('#nkw').addEventListener('focus',()=>{nindex(NTABS[NS.tab][1]).catch(()=>{});}, {once:false});
   $('#nunit').onchange=()=>{NS.unit=$('#nunit').value;NS.page=0;loadNews();};
   $('#nattr').onchange=()=>{NS.attr=$('#nattr').value;NS.page=0;loadNews();};
   document.querySelectorAll('th[data-f]').forEach(th=>th.onclick=()=>{const f=th.dataset.f;if(NS.field===f)NS.order=NS.order==='DESC'?'ASC':'DESC';else{NS.field=f;NS.order='DESC';}NS.rel=false;NS.page=0;loadNews();});
@@ -844,24 +846,28 @@ const KW_ALIAS={'段考':['期中考','定期評量','期末考'],'模考':['模
 const FZ={uid:'',rows:null,fuse:null,p:null};
 function ldScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.async=1;s.onload=ok;s.onerror=no;document.head.appendChild(s);});}
 async function nindex(uid){
-  if(FZ.rows&&FZ.uid===uid)return FZ.rows;
-  if(FZ.p)return FZ.p;
-  FZ.p=(async()=>{
-    if(!window.Fuse)await ldScript('/vendor/fuse.min.js?v=7.1.0');
-    const r=await fetch('/api/nindex?uid='+encodeURIComponent(uid));
-    if(!r.ok)throw new Error('index '+r.status);
-    const d=await r.json();
-    FZ.rows=d.rows.map(a=>({newsId:a[0],time:a[1],title:a[2],title_hint:a[3],name:a[4],clicks:a[5],top:a[6],content_type:a[7]?'url':'news',content:a[7],unit:String(a[8]),attr:String(a[9]),unit_name:a[10],attr_name:a[11]}));
-    FZ.uid=uid;
-    FZ.fuse=new Fuse(FZ.rows,{includeScore:true,ignoreLocation:true,threshold:0.4,minMatchCharLength:1,
-      keys:[{name:'title',weight:0.72},{name:'title_hint',weight:0.08},{name:'unit_name',weight:0.12},{name:'attr_name',weight:0.08}]});
-    return FZ.rows;
-  })().finally(()=>{FZ.p=null;});
-  return FZ.p;
+  for(let i=0;i<3;i++){
+    if(FZ.rows&&FZ.uid===uid)return FZ.rows;
+    if(!FZ.p)FZ.p=loadIndex(uid).finally(()=>{FZ.p=null;});
+    await FZ.p;                       // 別的 tab 在抓也一起等，等完再看是不是自己要的
+  }
+  return FZ.rows;
+}
+async function loadIndex(uid){
+  if(!window.Fuse)await ldScript('/vendor/fuse.min.js?v=7.1.0');
+  const r=await fetch('/api/nindex?uid='+encodeURIComponent(uid));
+  if(!r.ok)throw new Error('index '+r.status);
+  const d=await r.json();
+  const rows=d.rows.map(a=>({newsId:a[0],time:a[1],title:a[2],title_hint:a[3],name:a[4],clicks:a[5],top:a[6],content_type:a[7]?'url':'news',content:a[7],unit:String(a[8]),attr:String(a[9]),unit_name:a[10],attr_name:a[11]}));
+  FZ.uid=uid;
+  FZ.rows=rows;
+  FZ.fuse=new Fuse(rows,{includeScore:true,ignoreLocation:true,threshold:0.4,minMatchCharLength:1,
+    keys:[{name:'title',weight:0.72},{name:'title_hint',weight:0.08},{name:'unit_name',weight:0.12},{name:'attr_name',weight:0.08}]});
+  return rows;
 }
 async function fuzzyNews(uid){
   const kw=NS.kw;
-  $('#nbody').innerHTML='<tr><td colspan="4" class="loading">'+NL+'奶龍正在把整櫃公告倒出來做模糊比對…（第一次要等幾秒）</td></tr>';
+  $('#nbody').innerHTML='<tr><td colspan="4" class="loading">'+NL+'奶龍正在把整櫃公告倒出來做模糊比對…</td></tr>';
   $('#npager').innerHTML='';
   try{
     await nindex(uid);

@@ -20,6 +20,42 @@ async function upAbs(url) {
 }
 const form = p => ({ method: 'POST', body: p.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
 
+// 搜尋索引：上游一次回 1000 筆只要 ~0.4s（要 100 筆反而 0.7s），所以大頁少次抓最快；快取在實例記憶體 + CDN
+const NIDX = new Map();                 // uid -> { t, v }
+const NIDX_TTL = 30 * 60 * 1000;
+const NIDX_PER = 1000;                  // 單次抓取筆數
+const NIDX_MAX = 12;                    // 最多 1.2 萬則
+async function buildIndex(uid) {
+  const page = n => up('widget/site_news/news_query_json.php', form(new URLSearchParams({
+    field: 'time', order: 'DESC', pageNum: n, maxRows: NIDX_PER, uid, tf: '1', auth_type: 'user', keyword: '',
+  })));
+  const first = await page(0);
+  if (!first.ok) throw new Error('upstream');
+  const d = JSON.parse(first.body);
+  const meta = d[0] || {};
+  const rows = d.slice(1);
+  const want = +meta.totalRows || rows.length;
+  const todo = [];
+  for (let i = 1, n = Math.min(Math.ceil(want / NIDX_PER), NIDX_MAX); i < n; i++) todo.push(i);
+  while (todo.length) {
+    const got = await Promise.all(todo.splice(0, 4).map(n => page(n).catch(() => null)));
+    for (const r of got) { if (!r || !r.ok) continue; try { rows.push(...JSON.parse(r.body).slice(1)); } catch {} }
+  }
+  const seen = new Set(), compact = [];
+  for (const x of rows) {
+    const id = +x.newsId || 0;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const t = String(x.title || ''), hint = String(x.title_hint || '').trim() === t.trim() ? '' : String(x.title_hint || '').trim();
+    compact.push([x.newsId, x.time, t, hint, String(x.name || '').trim(), +x.clicks || 0, +x.top ? 1 : 0,
+      x.content_type === 'url' ? x.content : '', x.unit, x.attr, String(x.unit_name || '').trim(), String(x.attr_name || '').trim()]);
+  }
+  if (want > compact.length * 1.11) throw new Error('partial ' + compact.length + '/' + want);   // 抓不齊就別覆蓋舊索引
+  const v = JSON.stringify({ total: compact.length, rows: compact });
+  NIDX.set(uid, { t: Date.now(), v });
+  return v;
+}
+
 // 公告內文：show.php 是伺服器端渲染，直接擷取標題/資訊/附件/內文
 const decode = s => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&eacute;/g, 'é').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 const pick = (html, re) => (html.match(re) || [, ''])[1].trim();
@@ -73,35 +109,17 @@ export default async function handler(req, res) {
       return send(await up('widget/site_news/news_query_json.php', form(p)), 120);
     }
     if (route === 'nindex') {
-      // 站內模糊搜尋用的完整公告索引：先把 ischool 全部分頁抓回來壓成精簡陣列（CDN 快取 1h）
+      // 站內模糊搜尋用的完整公告索引
       const uid = q.get('uid');
       if (!NEWS_UIDS.has(uid)) return res.status(400).send('bad uid');
-      const page = n => up('widget/site_news/news_query_json.php', form(new URLSearchParams({
-        field: 'time', order: 'DESC', pageNum: n, maxRows: 100, uid, tf: '1', auth_type: 'user', keyword: '',
-      })));
-      const first = await page(0);
-      if (!first.ok) return send({ ok: false, body: 'upstream error' }, 0);
-      let d;
-      try { d = JSON.parse(first.body); } catch { return send({ ok: false, body: 'upstream error' }, 0); }
-      const meta = d[0] || {};
-      const rows = d.slice(1);
-      const pages = Math.min(+meta.totalPages || 1, 100);   // 上限 100 頁（1 萬則）
-      const todo = [];
-      for (let i = 1; i < pages; i++) todo.push(i);
-      while (todo.length) {
-        const batch = todo.splice(0, 10);
-        const got = await Promise.all(batch.map(n => page(n).catch(() => null)));
-        for (const r of got) {
-          if (!r || !r.ok) continue;
-          try { rows.push(...JSON.parse(r.body).slice(1)); } catch {}
-        }
+      const c = NIDX.get(uid);
+      if (c && Date.now() - c.t < NIDX_TTL) return send({ ok: true, body: c.v }, 3600, 'application/json; charset=utf-8', 604800);
+      if (c) {                                  // 有舊的就先回舊的，背景更新，不讓人等
+        buildIndex(uid).catch(() => {});
+        return send({ ok: true, body: c.v }, 300, 'application/json; charset=utf-8', 86400);
       }
-      const compact = rows.map(x => {
-        const t = String(x.title || ''), hint = String(x.title_hint || '').trim() === t.trim() ? '' : String(x.title_hint || '').trim();
-        return [x.newsId, x.time, t, hint, String(x.name || '').trim(), +x.clicks || 0, +x.top ? 1 : 0,
-          x.content_type === 'url' ? x.content : '', x.unit, x.attr, String(x.unit_name || '').trim(), String(x.attr_name || '').trim()];
-      });
-      return send({ ok: true, body: JSON.stringify({ total: +meta.totalRows || compact.length, rows: compact }) }, 3600, 'application/json; charset=utf-8');
+      try { return send({ ok: true, body: await buildIndex(uid) }, 3600, 'application/json; charset=utf-8', 604800); }
+      catch { return send({ ok: false, body: 'upstream error' }, 0); }
     }
     if (route === 'tab') {
       const p = new URLSearchParams({ uid: TAB_UID, cid: int('cid', 9, 100000), maxRows: int('maxRows', 5, 500) });
