@@ -1,5 +1,6 @@
 import sys, time
 from playwright.sync_api import sync_playwright
+from pw import launch, page
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8787'
 
@@ -21,15 +22,17 @@ def search(pg, kw, tab=None):
     return dt, rows, note.replace('\n', ' ')[:90]
 
 with sync_playwright() as p:
-    b = p.chromium.launch(channel='chrome')
-    pg = b.new_page(viewport={'width': 1440, 'height': 900})
+    b = launch(p)
     errs = []
-    pg.on('pageerror', lambda e: errs.append('PAGEERROR ' + str(e)))
-    pg.on('console', lambda m: errs.append('CONSOLE ' + m.text) if m.type == 'error' else None)
-    pg.on('response', lambda r: errs.append(f'HTTP {r.status} {r.url}') if r.status >= 400 else None)
+    pg = page(b, {'width': 1440, 'height': 900}, errs)
     pg.goto(BASE + '/?t=' + str(int(time.time())), wait_until='load')
-    pg.click('#agree')
-    pg.wait_for_selector('#nbody tr td.d', timeout=30000)
+    if pg.locator('#agree').is_visible():
+        pg.click('#agree')
+    try:
+        pg.wait_for_selector('#nbody tr td.d', timeout=30000)
+    except Exception:
+        print('FAIL 列表沒出來（站掛了／dev server 沒重啟／#agree 沒點到）', errs[:3])
+        raise SystemExit(1)
 
     for kw in ['運動會', '獎學金', '段考']:
         dt, rows, note = search(pg, kw)

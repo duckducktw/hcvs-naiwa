@@ -1,9 +1,10 @@
 import sys
 from playwright.sync_api import sync_playwright
+from pw import launch
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8787'
 OUT = '/home/user/Data/Dev/cf/hcvs-naiwa-vercel/shots'
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = launch(p)
     for label, vp, mob in [('desktop', {'width': 1440, 'height': 900}, False), ('mobile', {'width': 390, 'height': 844}, True)]:
         ctx = b.new_context(viewport=vp, is_mobile=mob, has_touch=mob, device_scale_factor=2 if mob else 1)
         pg = ctx.new_page(); errs = []

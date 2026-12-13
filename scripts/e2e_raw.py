@@ -1,8 +1,9 @@
 import sys
 from playwright.sync_api import sync_playwright
+from pw import launch
 BASE=sys.argv[1]
 with sync_playwright() as p:
-    b=p.chromium.launch();ctx=b.new_context();pg=ctx.new_page()
+    b=launch(p);ctx=b.new_context();pg=ctx.new_page()
     pg.goto(BASE+'/?t=raw',wait_until='load');pg.click('#agree')
     pg.wait_for_selector('#nbody td.t a',timeout=30000)
     pg.locator('#nbody td.t a').first.click();pg.wait_for_selector('#mb .art',timeout=30000)

@@ -1,5 +1,6 @@
 import sys, time
 from playwright.sync_api import sync_playwright
+from pw import launch
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8787'
 
 
@@ -33,7 +34,7 @@ def run(pg, label):
 
 
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = launch(p)
     ctx = b.new_context(viewport={'width': 1440, 'height': 900})
     pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))

@@ -1,9 +1,10 @@
 import sys,json
 from playwright.sync_api import sync_playwright
+from pw import launch
 B=sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:8787'
 OUT='/home/user/Data/Dev/cf/hcvs-naiwa-vercel/shots'
 with sync_playwright() as p:
-    b=p.chromium.launch()
+    b=launch(p)
     ctx=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,is_mobile=True,has_touch=True,user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')
     pg=ctx.new_page();errs=[]
     pg.on('pageerror',lambda e:errs.append(str(e)))

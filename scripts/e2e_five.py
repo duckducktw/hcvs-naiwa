@@ -1,9 +1,10 @@
 import sys
 from playwright.sync_api import sync_playwright
+from pw import launch
 B=sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:8787'
 items=['行事曆學期重要日程','處室分機聯絡各處室','入學資訊招生與入學','傑出校友校友榮耀','計畫專區各項計畫']
 with sync_playwright() as p:
- b=p.chromium.launch()
+ b=launch(p)
  for label,vp,mob in [('desktop',{'width':1440,'height':900},False),('mobile',{'width':390,'height':844},True)]:
   ctx=b.new_context(viewport=vp,is_mobile=mob,has_touch=mob);pg=ctx.new_page();errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.goto(B+'/?five=1',wait_until='domcontentloaded');pg.click('#gate .btn-y');pg.wait_for_selector('#nbody tr')

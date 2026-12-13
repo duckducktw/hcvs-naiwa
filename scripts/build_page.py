@@ -5,7 +5,8 @@ s=open(src,encoding='utf-8').read()
 def R(a,b,cnt=1):
     global s
     n=s.count(a)
-    assert n>=1,('MISS',a[:60])
+    if n<1 or (cnt and n<cnt):
+        raise SystemExit(f'build_page: 來源 {src} 找不到要換的片段（改過頭或改到別份了），期望 {cnt} 次、實際 {n} 次:\n---\n{a[:200]}\n---')
     s=s.replace(a,b) if cnt==0 else s.replace(a,b,cnt)
 
 # ---------- Vercel: units 直接內嵌 ----------
