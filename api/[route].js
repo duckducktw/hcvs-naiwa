@@ -95,7 +95,15 @@ export default async function handler(req, res) {
   const route = u.pathname.replace(/^\/api\//, '');
   const int = (k, d, max) => { const n = parseInt(q.get(k) ?? d, 10); return isNaN(n) ? d : Math.max(0, Math.min(n, max)); };
   // CDN 快取 ttl 秒；過期後一天內先回舊的、背景更新；瀏覽器端快取交給前端 cache.js
-  const send = (r, ttl, type, swr) => { res.setHeader('content-type', type || r.type); res.setHeader('cache-control', `public, max-age=0, s-maxage=${ttl}, stale-while-revalidate=${swr || 86400}`); if (r.ok === false) res.setHeader('cache-control', 'no-store'); res.status(r.ok === false ? 502 : 200).send(r.body); };
+  // Vercel 只認 Vercel-CDN-Cache-Control 的 stale-while-revalidate，兩個都設才真的有人等到舊的
+  const send = (r, ttl, type, swr) => {
+    const cc = `public, max-age=0, s-maxage=${ttl}, stale-while-revalidate=${swr || 86400}`;
+    res.setHeader('content-type', type || r.type);
+    res.setHeader('cache-control', cc);
+    res.setHeader('vercel-cdn-cache-control', r.ok === false ? 'no-store' : cc);
+    if (r.ok === false) res.setHeader('cache-control', 'no-store');
+    res.status(r.ok === false ? 502 : 200).send(r.body);
+  };
   try {
     if (route === 'news') {
       const uid = q.get('uid');
