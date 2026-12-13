@@ -38,7 +38,7 @@ async function buildIndex(uid) {
   const todo = [];
   for (let i = 1, n = Math.min(Math.ceil(want / NIDX_PER), NIDX_MAX); i < n; i++) todo.push(i);
   while (todo.length) {
-    const got = await Promise.all(todo.splice(0, 4).map(n => page(n).catch(() => null)));
+    const got = await Promise.all(todo.splice(0, 6).map(n => page(n).catch(() => null)));
     for (const r of got) { if (!r || !r.ok) continue; try { rows.push(...JSON.parse(r.body).slice(1)); } catch {} }
   }
   const seen = new Set(), compact = [];
@@ -113,12 +113,12 @@ export default async function handler(req, res) {
       const uid = q.get('uid');
       if (!NEWS_UIDS.has(uid)) return res.status(400).send('bad uid');
       const c = NIDX.get(uid);
-      if (c && Date.now() - c.t < NIDX_TTL) return send({ ok: true, body: c.v }, 3600, 'application/json; charset=utf-8', 604800);
+      if (c && Date.now() - c.t < NIDX_TTL) return send({ ok: true, body: c.v }, 7200, 'application/json; charset=utf-8', 604800);
       if (c) {                                  // 有舊的就先回舊的，背景更新，不讓人等
         buildIndex(uid).catch(() => {});
         return send({ ok: true, body: c.v }, 300, 'application/json; charset=utf-8', 86400);
       }
-      try { return send({ ok: true, body: await buildIndex(uid) }, 3600, 'application/json; charset=utf-8', 604800); }
+      try { return send({ ok: true, body: await buildIndex(uid) }, 7200, 'application/json; charset=utf-8', 604800); }
       catch { return send({ ok: false, body: 'upstream error' }, 0); }
     }
     if (route === 'tab') {
